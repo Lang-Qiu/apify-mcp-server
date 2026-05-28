@@ -97,12 +97,21 @@ export function getValuesByDotKeys(obj: Record<string, unknown>, keys: string[])
  */
 export function formatBytes(bytes: number): string {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-    if (bytes < 1024) return `${Math.round(bytes)} B`;
-    const kb = bytes / 1024;
-    if (kb < 1024) return `${Math.round(kb)} KB`;
-    const mb = kb / 1024;
-    if (mb < 1024) return `${mb.toFixed(1)} MB`;
-    return `${(mb / 1024).toFixed(1)} GB`;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+    }
+    // B/KB render whole, larger units with one decimal. Round first; if rounding reaches 1024,
+    // carry into the next unit so we never emit "1024 KB" (1048575 → "1.0 MB"; 1023.6 → "1 KB").
+    let rounded = Number(value.toFixed(unit <= 1 ? 0 : 1));
+    if (rounded >= 1024 && unit < units.length - 1) {
+        rounded /= 1024;
+        unit += 1;
+    }
+    return `${rounded.toFixed(unit <= 1 ? 0 : 1)} ${units[unit]}`;
 }
 
 /**

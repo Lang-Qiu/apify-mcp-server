@@ -1,7 +1,7 @@
 import dedent from 'dedent';
 import { z } from 'zod';
 
-import { FAILURE_CATEGORY, HelperTools, TOOL_MAX_OUTPUT_CHARS, TOOL_STATUS } from '../../const.js';
+import { DATASET_SIZE_HINT_BYTES, FAILURE_CATEGORY, HelperTools, NARROW_OUTPUT_HINT, TOOL_STATUS } from '../../const.js';
 import type { InternalToolArgs, ToolEntry, ToolInputSchema } from '../../types.js';
 import { TOOL_TYPE } from '../../types.js';
 import { compileSchema } from '../../utils/ajv.js';
@@ -13,22 +13,27 @@ const DEFAULT_DATASET_ITEMS_LIMIT = 20;
 
 /**
  * Advisory size hint appended to the items output. Items can be large (e.g. full page text/HTML),
- * so item count alone is not a size proxy. We don't truncate — instead we measure the bytes just
- * serialized, extrapolate to the full dataset, and tell the caller how to narrow if it's large.
- * Returns '' when the projected size is small. Threshold reuses TOOL_MAX_OUTPUT_CHARS (chars ≈ bytes).
+ * so item count alone is not a size proxy. We don't truncate — instead we take the bytes of the
+ * page the caller already serialized, extrapolate to the full dataset, and tell the caller how to
+ * narrow if it's large. Returns '' when the projected size is below DATASET_SIZE_HINT_BYTES.
+ *
+ * `returnedBytes` is passed in (not re-serialized here) so the caller serializes the page only once.
  */
-export function buildDatasetItemsSizeHint(items: unknown[], total: number | undefined): string {
-    const returnedCount = items.length;
+export function buildDatasetItemsSizeHint(
+    returnedBytes: number,
+    returnedCount: number,
+    total: number | undefined,
+): string {
     if (returnedCount === 0) return '';
-    const returnedBytes = Buffer.byteLength(JSON.stringify(items), 'utf8');
-    const totalCount = total ?? returnedCount;
-    const estimatedTotalBytes =
-        totalCount > returnedCount ? Math.round((returnedBytes / returnedCount) * totalCount) : returnedBytes;
-    if (estimatedTotalBytes <= TOOL_MAX_OUTPUT_CHARS) return '';
-    const tail =
-        totalCount > returnedCount
-            ? `Full dataset (${totalCount} items) is ~${formatBytes(estimatedTotalBytes)} — narrow with fields= or page with offset.`
-            : `Narrow with fields= or omit large fields to reduce size.`;
+    // `total` is eventually consistent and can momentarily read below the page we just fetched
+    // (see resolveItemCountWithLagFallback); clamp so the count never falls under what we returned.
+    const totalCount = Math.max(total ?? returnedCount, returnedCount);
+    const isPartial = totalCount > returnedCount;
+    const estimatedTotalBytes = isPartial ? Math.round((returnedBytes / returnedCount) * totalCount) : returnedBytes;
+    if (estimatedTotalBytes <= DATASET_SIZE_HINT_BYTES) return '';
+    const tail = isPartial
+        ? `Full dataset (${totalCount} items) is ~${formatBytes(estimatedTotalBytes)} — ${NARROW_OUTPUT_HINT}.`
+        : `Narrow with fields= or omit large fields to reduce size.`;
     return `[Returned ${returnedCount} of ${totalCount} items (~${formatBytes(returnedBytes)}). ${tail}]`;
 }
 
@@ -147,8 +152,9 @@ export const getDatasetItems: ToolEntry = Object.freeze({
             limit: effectiveLimit,
         };
 
-        const sizeHint = buildDatasetItemsSizeHint(v.items, v.total);
-        const text = `\`\`\`json\n${JSON.stringify(v)}\n\`\`\`${sizeHint ? `\n\n${sizeHint}` : ''}`;
+        const json = JSON.stringify(v);
+        const sizeHint = buildDatasetItemsSizeHint(Buffer.byteLength(json, 'utf8'), v.items.length, v.total);
+        const text = `\`\`\`json\n${json}\n\`\`\`${sizeHint ? `\n\n${sizeHint}` : ''}`;
         return { content: [{ type: 'text', text }], structuredContent };
     },
 } as const);

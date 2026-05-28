@@ -16,6 +16,17 @@ export const ACTOR_MAX_MEMORY_MBYTES = 4_096; // If the Actor requires 8GB of me
  */
 export const TOOL_MAX_OUTPUT_CHARS = 50000;
 
+/**
+ * Advisory threshold (uncompressed JSON bytes) above which dataset tools append a size hint
+ * steering the caller to narrow the fetch. This is a SOFT hint, not a truncation cap — it is
+ * deliberately separate from {@link TOOL_MAX_OUTPUT_CHARS} so the two can be tuned independently.
+ * Chars ≈ bytes for typical JSON, so the value mirrors the ~25k-token output budget.
+ */
+export const DATASET_SIZE_HINT_BYTES = 50000;
+
+/** Shared steer appended to large-output hints so the model narrows instead of refetching everything. */
+export const NARROW_OUTPUT_HINT = 'narrow with fields= or page with offset';
+
 // MCP Server
 /** When `false`, `resolveServerMode('auto', ...)` forces {@link ServerMode.DEFAULT} regardless of client capabilities. */
 export const SERVER_MODE_AUTO_DETECTION_ENABLED = true;

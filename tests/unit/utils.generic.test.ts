@@ -185,6 +185,12 @@ describe('formatBytes', () => {
         expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe('5.0 GB');
     });
 
+    it('carries at unit boundaries instead of emitting "1024 <unit>"', () => {
+        expect(formatBytes(1023.6)).toBe('1 KB');
+        expect(formatBytes(1024 * 1024 - 1)).toBe('1.0 MB');
+        expect(formatBytes(1024 * 1024 * 1024 - 1)).toBe('1.0 GB');
+    });
+
     it('returns "0 B" for non-finite or negative input', () => {
         expect(formatBytes(-1)).toBe('0 B');
         expect(formatBytes(Number.NaN)).toBe('0 B');

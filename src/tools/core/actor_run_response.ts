@@ -3,7 +3,7 @@ import type { ActorRun, Dataset, KeyValueClientListKeysResult } from 'apify-clie
 import log from '@apify/log';
 
 import type { ApifyClient } from '../../apify_client.js';
-import { FAILURE_CATEGORY, HelperTools, TOOL_MAX_OUTPUT_CHARS, TOOL_STATUS } from '../../const.js';
+import { DATASET_SIZE_HINT_BYTES, FAILURE_CATEGORY, HelperTools, NARROW_OUTPUT_HINT, TOOL_STATUS } from '../../const.js';
 import { getWidgetConfig, WIDGET_URIS } from '../../resources/widgets.js';
 import { formatBytes } from '../../utils/generic.js';
 import { logHttpError } from '../../utils/logging.js';
@@ -384,13 +384,12 @@ function datasetSizeSummarySuffix(dataset?: RunDataset): string {
 
 /**
  * nextStep steer away from one-shot fetching a large dataset. Only appended when the known byte
- * size exceeds the hint threshold, so small datasets get no extra noise. Threshold reuses
- * TOOL_MAX_OUTPUT_CHARS (chars ≈ bytes for this heuristic).
+ * size exceeds DATASET_SIZE_HINT_BYTES, so small datasets get no extra noise.
  */
 function datasetSizeNextStepHint(dataset?: RunDataset): string {
     const bytes = dataset?.inflatedBytes;
-    if (bytes === undefined || bytes <= TOOL_MAX_OUTPUT_CHARS) return '';
-    return ` Full output is ~${formatBytes(bytes)} — fetching all may exceed context; project with fields= or page with offset.`;
+    if (bytes === undefined || bytes <= DATASET_SIZE_HINT_BYTES) return '';
+    return ` Full output is ~${formatBytes(bytes)} — fetching all may exceed context; ${NARROW_OUTPUT_HINT}.`;
 }
 
 function buildSucceededSummaryNextStep(

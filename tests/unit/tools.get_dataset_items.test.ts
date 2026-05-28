@@ -41,26 +41,31 @@ describe('extractDotPrefixes', () => {
 
 describe('buildDatasetItemsSizeHint', () => {
     it('returns empty string for an empty page', () => {
-        expect(buildDatasetItemsSizeHint([], 0)).toBe('');
+        expect(buildDatasetItemsSizeHint(0, 0, 0)).toBe('');
     });
 
     it('returns empty string when the projected size is small', () => {
-        expect(buildDatasetItemsSizeHint([{ a: 1 }], 1)).toBe('');
+        expect(buildDatasetItemsSizeHint(50, 1, 1)).toBe('');
     });
 
     it('extrapolates full-dataset size and steers to fields/offset when a page undersamples a big dataset', () => {
-        const items = Array.from({ length: 2 }, () => ({ text: 'x'.repeat(3000) }));
-        const hint = buildDatasetItemsSizeHint(items, 100);
+        const hint = buildDatasetItemsSizeHint(6000, 2, 100);
         expect(hint).toContain('Returned 2 of 100 items');
         expect(hint).toContain('Full dataset (100 items)');
-        expect(hint).toContain('narrow with fields=');
+        expect(hint).toContain('narrow with fields= or page with offset');
     });
 
     it('warns to narrow when the whole returned page is already large', () => {
-        const items = Array.from({ length: 4 }, () => ({ text: 'x'.repeat(20000) }));
-        const hint = buildDatasetItemsSizeHint(items, 4);
+        const hint = buildDatasetItemsSizeHint(80000, 4, 4);
         expect(hint).toContain('Returned 4 of 4 items');
         expect(hint).toContain('omit large fields');
+    });
+
+    it('clamps a lagging total below the returned page count instead of "N of fewer"', () => {
+        // Apify total is eventually consistent and can momentarily read below the page we fetched.
+        const hint = buildDatasetItemsSizeHint(80000, 20, 5);
+        expect(hint).toContain('Returned 20 of 20 items');
+        expect(hint).not.toContain('of 5');
     });
 });
 
