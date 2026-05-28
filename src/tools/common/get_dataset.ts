@@ -20,6 +20,7 @@ export const getDataset: ToolEntry = Object.freeze({
     description: `Get metadata for a dataset (collection of structured data created by an Actor run).
 The results will include dataset details such as itemCount, schema, fields, and stats.
 Use fields to understand structure for filtering with ${HelperTools.DATASET_GET_ITEMS}.
+stats.inflatedBytes is the dataset's uncompressed JSON size in bytes (the size that lands in context if all items are fetched) — use it with itemCount to pick a safe limit and fields= projection before fetching.
 Note: itemCount updates may be delayed by up to ~5 seconds.
 
 USAGE:

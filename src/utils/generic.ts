@@ -92,6 +92,20 @@ export function getValuesByDotKeys(obj: Record<string, unknown>, keys: string[])
 }
 
 /**
+ * Human-readable byte size for hints: "512 B", "27 KB", "1.2 MB", "3.4 GB".
+ * Approximate (display only) — never use for exact accounting or guards.
+ */
+export function formatBytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${Math.round(bytes)} B`;
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${Math.round(kb)} KB`;
+    const mb = kb / 1024;
+    if (mb < 1024) return `${mb.toFixed(1)} MB`;
+    return `${(mb / 1024).toFixed(1)} GB`;
+}
+
+/**
  * Validates whether a given string is a well-formed URL.
  *
  * Allows only valid HTTP or HTTPS URLs.

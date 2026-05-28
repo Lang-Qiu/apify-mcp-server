@@ -120,6 +120,19 @@ describe('get-actor-run default response', () => {
         });
     });
 
+    it('surfaces dataset inflatedBytes from stats in structuredContent', async () => {
+        const run = mockSucceededRun();
+        const result = await (defaultGetActorRun as HelperTool).call(
+            stubToolCallContext(
+                { runId: 'run-1', waitSecs: 0 },
+                stubClient({ run, dataset: mockDataset({ stats: { writeCount: 47, inflatedBytes: 1234 } }) }),
+            ),
+        );
+        const { structuredContent } = result as { structuredContent: RunResponse };
+
+        expect(structuredContent.storages.datasets?.default.inflatedBytes).toBe(1234);
+    });
+
     it('fetches dataset metadata for a non-terminal RUNNING run and surfaces progress in the summary', async () => {
         // Dataset metadata is fetched on every poll so the summary can surface partial progress.
         // KV listKeys stays terminal-only — non-terminal summaries don't reference KV records, so
@@ -564,6 +577,21 @@ describe('buildStatusTemplate', () => {
         expect(t.nextStep).toContain('get-dataset-items');
         expect(t.nextStep).toContain('datasetId=ds-1');
         expect(t.nextStep).toContain('metadata.url, markdown');
+    });
+
+    it('SUCCEEDED surfaces dataset byte size in the summary and steers nextStep when large', () => {
+        const dataset: RunDataset = { id: 'ds-1', itemCount: 47, fields: ['metadata.url'], inflatedBytes: 2_400_000 };
+        const t = buildStatusSummaryNextStep({ run: makeRun('SUCCEEDED'), dataset });
+        expect(t.summary).toContain('47 items (~2.3 MB, ~50 KB/item); 1 fields available');
+        expect(t.nextStep).toContain('Full output is ~2.3 MB');
+        expect(t.nextStep).toContain('page with offset');
+    });
+
+    it('SUCCEEDED shows size but omits the large-output nextStep warning below the threshold', () => {
+        const dataset: RunDataset = { id: 'ds-1', itemCount: 2, fields: [], inflatedBytes: 4000 };
+        const t = buildStatusSummaryNextStep({ run: makeRun('SUCCEEDED'), dataset });
+        expect(t.summary).toContain('2 items (~4 KB, ~2 KB/item)');
+        expect(t.nextStep).not.toContain('Full output');
     });
 
     it('SUCCEEDED with items but no fields metadata omits the fields hint without a dangling em-dash', () => {

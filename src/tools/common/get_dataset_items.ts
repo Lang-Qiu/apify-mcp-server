@@ -1,15 +1,36 @@
 import dedent from 'dedent';
 import { z } from 'zod';
 
-import { FAILURE_CATEGORY, HelperTools, TOOL_STATUS } from '../../const.js';
+import { FAILURE_CATEGORY, HelperTools, TOOL_MAX_OUTPUT_CHARS, TOOL_STATUS } from '../../const.js';
 import type { InternalToolArgs, ToolEntry, ToolInputSchema } from '../../types.js';
 import { TOOL_TYPE } from '../../types.js';
 import { compileSchema } from '../../utils/ajv.js';
-import { parseCommaSeparatedList } from '../../utils/generic.js';
+import { formatBytes, parseCommaSeparatedList } from '../../utils/generic.js';
 import { buildMCPResponse } from '../../utils/mcp.js';
 import { datasetItemsOutputSchema } from '../structured_output_schemas.js';
 
 const DEFAULT_DATASET_ITEMS_LIMIT = 20;
+
+/**
+ * Advisory size hint appended to the items output. Items can be large (e.g. full page text/HTML),
+ * so item count alone is not a size proxy. We don't truncate — instead we measure the bytes just
+ * serialized, extrapolate to the full dataset, and tell the caller how to narrow if it's large.
+ * Returns '' when the projected size is small. Threshold reuses TOOL_MAX_OUTPUT_CHARS (chars ≈ bytes).
+ */
+export function buildDatasetItemsSizeHint(items: unknown[], total: number | undefined): string {
+    const returnedCount = items.length;
+    if (returnedCount === 0) return '';
+    const returnedBytes = Buffer.byteLength(JSON.stringify(items), 'utf8');
+    const totalCount = total ?? returnedCount;
+    const estimatedTotalBytes =
+        totalCount > returnedCount ? Math.round((returnedBytes / returnedCount) * totalCount) : returnedBytes;
+    if (estimatedTotalBytes <= TOOL_MAX_OUTPUT_CHARS) return '';
+    const tail =
+        totalCount > returnedCount
+            ? `Full dataset (${totalCount} items) is ~${formatBytes(estimatedTotalBytes)} — narrow with fields= or page with offset.`
+            : `Narrow with fields= or omit large fields to reduce size.`;
+    return `[Returned ${returnedCount} of ${totalCount} items (~${formatBytes(returnedBytes)}). ${tail}]`;
+}
 
 /** Top-level dot prefixes of `fields`. Apify's `flatten` recurses, so the first segment suffices. */
 export function extractDotPrefixes(fields: string[]): string[] {
@@ -70,6 +91,9 @@ export const getDatasetItems: ToolEntry = Object.freeze({
 
         The results will include items along with pagination info (limit, offset) and total count.
 
+        Results can be large (items may hold full page text/HTML). Prefer a small limit and a fields=
+        projection first; the response reports the estimated full-dataset size so you can page with offset.
+
         USAGE:
         - Use when you need to read data from a dataset (all items or only selected fields).
 
@@ -123,6 +147,8 @@ export const getDatasetItems: ToolEntry = Object.freeze({
             limit: effectiveLimit,
         };
 
-        return { content: [{ type: 'text', text: `\`\`\`json\n${JSON.stringify(v)}\n\`\`\`` }], structuredContent };
+        const sizeHint = buildDatasetItemsSizeHint(v.items, v.total);
+        const text = `\`\`\`json\n${JSON.stringify(v)}\n\`\`\`${sizeHint ? `\n\n${sizeHint}` : ''}`;
+        return { content: [{ type: 'text', text }], structuredContent };
     },
 } as const);

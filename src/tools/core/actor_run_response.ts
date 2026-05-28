@@ -3,8 +3,9 @@ import type { ActorRun, Dataset, KeyValueClientListKeysResult } from 'apify-clie
 import log from '@apify/log';
 
 import type { ApifyClient } from '../../apify_client.js';
-import { FAILURE_CATEGORY, HelperTools, TOOL_STATUS } from '../../const.js';
+import { FAILURE_CATEGORY, HelperTools, TOOL_MAX_OUTPUT_CHARS, TOOL_STATUS } from '../../const.js';
 import { getWidgetConfig, WIDGET_URIS } from '../../resources/widgets.js';
+import { formatBytes } from '../../utils/generic.js';
 import { logHttpError } from '../../utils/logging.js';
 import { buildMCPResponse } from '../../utils/mcp.js';
 import { formatRunStatusMessage, type ProgressTracker, TERMINAL_RUN_STATUSES } from '../../utils/progress.js';
@@ -69,6 +70,12 @@ export type RunDataset = {
     title?: string;
     itemCount?: number;
     cleanItemCount?: number;
+    /**
+     * Uncompressed JSON size of the dataset in bytes (Apify `stats.inflatedBytes`) — the size that
+     * lands in context if every item is fetched. Surfaced so the caller can pick `limit`/`fields`
+     * before fetching. Absent when metadata omits it (the field is undeclared in the apify-client type).
+     */
+    inflatedBytes?: number;
     /**
      * Dot-notation field paths. Pure-numeric segments (array indices) are stripped and the
      * list is deduped at build time, so callers receive a flat unique projection-valid list
@@ -201,6 +208,9 @@ function buildRunDataset(
         title: datasetMeta.title,
         itemCount: resolvedItemCount ?? datasetMeta.itemCount,
         cleanItemCount: datasetMeta.cleanItemCount,
+        // `inflatedBytes` is returned by the API but not declared on the apify-client `DatasetStats`
+        // type — read it defensively; `cleanEmptyProperties` drops it when absent.
+        inflatedBytes: (datasetMeta.stats as { inflatedBytes?: number } | undefined)?.inflatedBytes,
         fields: datasetMeta.fields ? normalizeDatasetFields(datasetMeta.fields) : undefined,
     }) as RunDataset;
 }
@@ -360,6 +370,29 @@ function fieldsProjectionHint(fields: string[] | undefined): string {
     return ` Available fields (dot notation): ${fields.join(', ')} — pass via fields="..." to project.`;
 }
 
+/**
+ * Summary suffix surfacing dataset byte size: " (~1.2 MB, ~27 KB/item)". Empty when size is
+ * unknown so summaries lacking the metadata stay unchanged.
+ */
+function datasetSizeSummarySuffix(dataset?: RunDataset): string {
+    const bytes = dataset?.inflatedBytes;
+    if (bytes === undefined || bytes <= 0) return '';
+    const itemCount = dataset?.itemCount;
+    const perItem = itemCount && itemCount > 0 ? `, ~${formatBytes(bytes / itemCount)}/item` : '';
+    return ` (~${formatBytes(bytes)}${perItem})`;
+}
+
+/**
+ * nextStep steer away from one-shot fetching a large dataset. Only appended when the known byte
+ * size exceeds the hint threshold, so small datasets get no extra noise. Threshold reuses
+ * TOOL_MAX_OUTPUT_CHARS (chars ≈ bytes for this heuristic).
+ */
+function datasetSizeNextStepHint(dataset?: RunDataset): string {
+    const bytes = dataset?.inflatedBytes;
+    if (bytes === undefined || bytes <= TOOL_MAX_OUTPUT_CHARS) return '';
+    return ` Full output is ~${formatBytes(bytes)} — fetching all may exceed context; project with fields= or page with offset.`;
+}
+
 function buildSucceededSummaryNextStep(
     runTimeSecs: number,
     statusMessage: string | null | undefined,
@@ -375,8 +408,8 @@ function buildSucceededSummaryNextStep(
     if (itemCount !== undefined && itemCount > 0 && datasetId) {
         const fields = dataset?.fields ?? [];
         return {
-            summary: `SUCCEEDED in ${runTimeSecs}s. ${itemCount} ${itemCount === 1 ? 'item' : 'items'}; ${fields.length} fields available.${kv.summarySuffix}`,
-            nextStep: `Use ${HelperTools.DATASET_GET_ITEMS} with datasetId=${datasetId} and limit=20 to fetch items (${itemCount} total).${fieldsProjectionHint(fields)}`,
+            summary: `SUCCEEDED in ${runTimeSecs}s. ${itemCount} ${itemCount === 1 ? 'item' : 'items'}${datasetSizeSummarySuffix(dataset)}; ${fields.length} fields available.${kv.summarySuffix}`,
+            nextStep: `Use ${HelperTools.DATASET_GET_ITEMS} with datasetId=${datasetId} and limit=20 to fetch items (${itemCount} total).${datasetSizeNextStepHint(dataset)}${fieldsProjectionHint(fields)}`,
         };
     }
 

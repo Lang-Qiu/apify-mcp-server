@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBooleanOrNull } from '@apify/utilities';
 
 import {
+    formatBytes,
     getValuesByDotKeys,
     isValidHttpUrl,
     parseCommaSeparatedList,
@@ -164,6 +165,29 @@ describe('isValidUrl', () => {
         expect(isValidHttpUrl('http//example.com')).toBe(false);
         expect(isValidHttpUrl('https//example.com')).toBe(false);
         expect(isValidHttpUrl('://example.com')).toBe(false);
+    });
+});
+
+describe('formatBytes', () => {
+    it('formats sub-kilobyte values in bytes', () => {
+        expect(formatBytes(0)).toBe('0 B');
+        expect(formatBytes(512)).toBe('512 B');
+        expect(formatBytes(1023)).toBe('1023 B');
+    });
+
+    it('formats kilobytes rounded to whole numbers', () => {
+        expect(formatBytes(1024)).toBe('1 KB');
+        expect(formatBytes(27192)).toBe('27 KB');
+    });
+
+    it('formats megabytes and gigabytes with one decimal', () => {
+        expect(formatBytes(2_400_000)).toBe('2.3 MB');
+        expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe('5.0 GB');
+    });
+
+    it('returns "0 B" for non-finite or negative input', () => {
+        expect(formatBytes(-1)).toBe('0 B');
+        expect(formatBytes(Number.NaN)).toBe('0 B');
     });
 });
 

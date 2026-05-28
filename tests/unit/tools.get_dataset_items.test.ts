@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { HelperTools } from '../../src/const.js';
-import { extractDotPrefixes, getDatasetItems } from '../../src/tools/common/get_dataset_items.js';
+import {
+    buildDatasetItemsSizeHint,
+    extractDotPrefixes,
+    getDatasetItems,
+} from '../../src/tools/common/get_dataset_items.js';
 import type { HelperTool, InternalToolArgs } from '../../src/types.js';
 import { expectSoftFailInvalidInput, stubToolCallContext, type TextToolResult } from './helpers/tool_context.js';
 
@@ -32,6 +36,31 @@ describe('extractDotPrefixes', () => {
 
     it('extracts the prefix from fields with a trailing dot', () => {
         expect(extractDotPrefixes(['a.', 'b.c'])).toEqual(['a', 'b']);
+    });
+});
+
+describe('buildDatasetItemsSizeHint', () => {
+    it('returns empty string for an empty page', () => {
+        expect(buildDatasetItemsSizeHint([], 0)).toBe('');
+    });
+
+    it('returns empty string when the projected size is small', () => {
+        expect(buildDatasetItemsSizeHint([{ a: 1 }], 1)).toBe('');
+    });
+
+    it('extrapolates full-dataset size and steers to fields/offset when a page undersamples a big dataset', () => {
+        const items = Array.from({ length: 2 }, () => ({ text: 'x'.repeat(3000) }));
+        const hint = buildDatasetItemsSizeHint(items, 100);
+        expect(hint).toContain('Returned 2 of 100 items');
+        expect(hint).toContain('Full dataset (100 items)');
+        expect(hint).toContain('narrow with fields=');
+    });
+
+    it('warns to narrow when the whole returned page is already large', () => {
+        const items = Array.from({ length: 4 }, () => ({ text: 'x'.repeat(20000) }));
+        const hint = buildDatasetItemsSizeHint(items, 4);
+        expect(hint).toContain('Returned 4 of 4 items');
+        expect(hint).toContain('omit large fields');
     });
 });
 
@@ -111,5 +140,28 @@ describe('get-dataset-items', () => {
         const tool = getDatasetItems as HelperTool;
         expect(tool.ajvValidate({ datasetId: '' })).toBe(false);
         expect(tool.ajvValidate({ datasetId: 'ds-1' })).toBe(true);
+    });
+
+    it('appends a size hint to the text when the dataset is large', async () => {
+        const bigItems = Array.from({ length: 5 }, () => ({ text: 'x'.repeat(20000) }));
+        const result = await (getDatasetItems as HelperTool).call(
+            stubToolCallContext(
+                { datasetId: 'ds-1' },
+                stubApifyClient(async () => ({ items: bigItems, total: 500 })),
+            ),
+        );
+        const { content } = result as TextToolResult;
+
+        expect(content[0].text).toContain('Full dataset (500 items)');
+        expect(content[0].text).toContain('narrow with fields=');
+    });
+
+    it('omits the size hint on small results', async () => {
+        const result = await (getDatasetItems as HelperTool).call(
+            stubToolCallContext({ datasetId: 'ds-1' }, stubApifyClient()),
+        );
+        const { content } = result as TextToolResult;
+
+        expect(content[0].text).not.toContain('Returned');
     });
 });

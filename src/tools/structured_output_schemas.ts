@@ -362,6 +362,11 @@ export const getActorRunOutputSchema = {
                                 title: { type: 'string' },
                                 itemCount: { type: 'number' },
                                 cleanItemCount: { type: 'number' },
+                                inflatedBytes: {
+                                    type: 'number',
+                                    description:
+                                        'Uncompressed JSON size of the dataset in bytes — the size that lands in context if all items are fetched. Use with itemCount to pick limit/fields before fetching.',
+                                },
                                 fields: {
                                     type: 'array' as const,
                                     items: { type: 'string' },
